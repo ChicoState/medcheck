@@ -1,6 +1,53 @@
 name: medcheck
 
 services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    command: >-
+      sh -c 'cd /workspace/backend
+      && uv run --frozen python manage.py migrate --noinput
+      && uv run --frozen python manage.py runserver 0.0.0.0:8000'
+    environment:
+      DJANGO_DEBUG: "true"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-development-only-change-me}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-medcheck}:${POSTGRES_PASSWORD:-medcheck_local_only}@postgres:5432/${POSTGRES_DB:-medcheck}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/workspace/backend/.venv/bin/python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/admin/login/', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - local
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    command: ["sh", "-c", "cd /workspace/web && pnpm dev --host 0.0.0.0"]
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:5173"
+    networks:
+      - local
+
   postgres:
     image: postgres:17.6-bookworm
     environment:
