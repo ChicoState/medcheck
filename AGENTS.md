@@ -15,7 +15,8 @@ infrastructure work.
 - `infrastructure_plan.md` — approved decisions; revise it through the
   planning skill before changing architectural choices.
 - `docker/backend.Dockerfile`, `docker-compose.yml`, and `.dockerignore` —
-  Docker tooling and local PostgreSQL only.
+  self-contained Docker development image, runnable Django/React services, and
+  local PostgreSQL.
 - `scripts/docker-smoke.sh` — infrastructure-owned smoke test.
 - `scripts/dev.sh` — starts local Django and Vite together for account UI work.
 - `backend/` — Django project scaffold, account API, medication schedule API,
@@ -43,6 +44,14 @@ workflows, `code-review-and-quality` before merging, and
 `git-workflow-and-versioning` for every change.
 
 ## Docker lifecycle
+
+For dependency-free onboarding, run `docker compose up --build`. This builds
+the pinned Python/uv and Node/pnpm toolchains plus all locked backend and web
+dependencies into the image, then starts Django, Vite, and PostgreSQL. No host
+Python, uv, Node.js, pnpm, Vite, or project dependency installation is needed;
+Docker Desktop or Docker Engine with Compose v2 is still required. Rebuild after
+source or dependency changes because the image contains a build-time copy of
+the repository.
 
 Run `docker compose up --detach postgres` to start the local database and
 `docker compose down --volumes` to stop it and remove its named volume. Run

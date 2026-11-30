@@ -13,10 +13,10 @@ vitamins, and manually entered prescription refill dates.
 
 ## Repository map
 
-- `docker/backend.Dockerfile` — non-root Python and uv tooling image; it is not
-  a runnable application image until a backend entrypoint is implemented.
-- `docker-compose.yml` — local PostgreSQL 17.6 service with a named volume and
-  readiness health check.
+- `docker/backend.Dockerfile` — self-contained non-root development image with
+  Python/uv, Node/pnpm, backend dependencies, and web dependencies.
+- `docker-compose.yml` — runnable Django, React/Vite, and local PostgreSQL
+  services with a named volume and readiness health check.
 - `scripts/docker-smoke.sh` — disposable PostgreSQL readiness and `SELECT 1`
   smoke test.
 - `backend/` — Django project scaffold, account and medication schedule APIs,
@@ -32,6 +32,32 @@ vitamins, and manually entered prescription refill dates.
 - `docs/specs/` — implementation specifications and scope boundaries.
 
 ## Getting Started
+
+### Docker-only onboarding
+
+Docker Desktop or Docker Engine with Compose v2 is the only project runtime
+prerequisite for this path. The image installs the pinned Python, uv, Node.js,
+pnpm, Django, React, Vite, and test dependencies during the image build. You do
+not need to install Python, uv, Node.js, pnpm, Vite, or any project dependency
+on your machine.
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Open `http://127.0.0.1:5173`. The backend runs at
+`http://127.0.0.1:8000`, and migrations run automatically after PostgreSQL is
+healthy. Press Ctrl+C to stop the services. To remove the local database
+volume as well, run:
+
+```bash
+docker compose down --volumes
+```
+
+The Docker image copies the source tree at build time, so rebuild with
+`docker compose up --build` after source or dependency changes. The host-based
+workflow below remains available for contributors who prefer local tooling.
 
 1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/)
    or Docker Engine with Compose v2, [uv](https://docs.astral.sh/uv/getting-started/installation/),

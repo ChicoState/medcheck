@@ -87,8 +87,8 @@ These are developer-workstation prerequisites that will not be supplied by the p
 |---|---|---|---|---|---|
 | Git | Source control | All developer machines | Supported current release | Future documented setup check | Repository work happens on the host |
 | Docker Desktop or Docker Engine | Local containers | Developers working on backend/database | Supported current release | Future documented setup check | Docker is the host container runtime |
-| Node.js and pnpm | React web development | Web developers and CI runners | Supported Node LTS | Future documented setup check | Needed for the host-facing web toolchain |
-| Python and uv | Django local development | Backend developers and CI runners | Supported Python release | Future documented setup check | Needed for editor integration and non-container workflows |
+| Node.js and pnpm | React web development when using the host workflow | Host-tooling contributors and CI runners | Node 22.23.3 and pnpm 10.4.1 | Verify through the web manifest and lockfile | Docker-only onboarding supplies the pinned web toolchain in the development image |
+| Python and uv | Django local development when using the host workflow | Host-tooling contributors and CI runners | Python 3.13.16 and uv 0.9.17 | Verify through the backend manifest and lockfile | Docker-only onboarding supplies the pinned backend toolchain in the development image |
 
 ### Host tools intentionally not required
 
@@ -97,10 +97,16 @@ These are developer-workstation prerequisites that will not be supplied by the p
 
 ## 9. Docker Plan
 
-- **Planned Docker role:** Development and production deployment for the Django backend.
+- **Planned Docker role:** Dependency-free local development for the Django API,
+  React/Vite client, and PostgreSQL; production deployment remains a separate
+  hosting decision.
 - **Future files that would be created during implementation:** Backend `Dockerfile`, development Compose file, `.dockerignore`, and environment-variable templates.
 - **Planned images and services:** A Django backend image and local PostgreSQL service; production uses managed PostgreSQL.
-- **Development container behavior:** Bind-mount backend source; use a named volume for PostgreSQL data; run dependencies within the planned development image.
+- **Development container behavior:** Build a self-contained image containing
+  the pinned Python/uv and Node/pnpm toolchains plus locked backend and web
+  dependencies; run Django and Vite from the image, and use a named volume for
+  PostgreSQL data. The image uses a build-time source copy and is rebuilt after
+  source or dependency changes.
 - **Ports:** Document backend and PostgreSQL ports in future Compose configuration; bind database access locally only.
 - **Bind mounts and named volumes:** Backend source bind mount for development; named volume for local database persistence.
 - **Environment-variable and secret handling:** Local non-secret templates only; production values originate in protected hosting and GitHub environments.
