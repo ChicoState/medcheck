@@ -161,10 +161,37 @@ export type ScheduledMedicine = {
   id: number;
   name: string;
   time: string;
+  timeValue: string;
   food: "with food" | "without food";
+  icon: "pill" | "injection" | "liquid";
+  color:
+    | "red"
+    | "orange"
+    | "yellow"
+    | "green"
+    | "blue"
+    | "indigo"
+    | "violet"
+    | "black"
+    | "silver"
+    | "gold"
+    | "pink"
+    | "rainbow";
+  recurrenceInterval: number;
+  recurrenceUnit: "days" | "weeks";
 };
 
 export type MedicationSchedule = Record<string, ScheduledMedicine[]>;
+
+export type ScheduleDoseInput = {
+  name: string;
+  dayOfWeek: number;
+  time: string;
+  icon: ScheduledMedicine["icon"];
+  color: ScheduledMedicine["color"];
+  recurrenceInterval: number;
+  recurrenceUnit: ScheduledMedicine["recurrenceUnit"];
+};
 
 async function readJson(response: Response): Promise<unknown> {
   try {
@@ -199,6 +226,45 @@ export async function currentMedicationSchedule(): Promise<MedicationSchedule> {
     throw new Error("The medication service returned an invalid schedule.");
   }
   return data.schedule;
+}
+
+export async function createScheduleDose(
+  values: ScheduleDoseInput,
+): Promise<ScheduledMedicine> {
+  const token = await csrfToken();
+  const data = await request<{ dose: ScheduledMedicine }>(
+    "/api/medications/schedule/doses/",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+      body: JSON.stringify(values),
+    },
+  );
+  return data.dose;
+}
+
+export async function updateScheduleDose(
+  id: number,
+  values: Partial<ScheduleDoseInput>,
+): Promise<ScheduledMedicine> {
+  const token = await csrfToken();
+  const data = await request<{ dose: ScheduledMedicine }>(
+    `/api/medications/schedule/doses/${id}/`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+      body: JSON.stringify(values),
+    },
+  );
+  return data.dose;
+}
+
+export async function removeScheduleDose(id: number): Promise<void> {
+  const token = await csrfToken();
+  await request(`/api/medications/schedule/doses/${id}/`, {
+    method: "DELETE",
+    headers: { "X-CSRFToken": token },
+  });
 }
 
 export type NotificationSettings = {

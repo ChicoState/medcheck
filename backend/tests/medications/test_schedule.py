@@ -108,3 +108,81 @@ def test_schedule_endpoint_rejects_non_get_requests():
     )
 
     assert response.status_code == 405
+
+
+def test_account_can_create_update_and_remove_a_scheduled_dose():
+    client, user = login_client("member@example.com")
+    save_medication(user, "Ibuprofen", "40653b7c-7099-487e-9a01-e89781c21323")
+
+    create_response = client.post(
+        "/api/medications/schedule/doses/",
+        data=json.dumps(
+            {
+                "name": "Ibuprofen",
+                "dayOfWeek": 4,
+                "time": "09:30",
+                "icon": "liquid",
+                "color": "rainbow",
+                "recurrenceInterval": 2,
+                "recurrenceUnit": "days",
+            }
+        ),
+        content_type="application/json",
+    )
+
+    assert create_response.status_code == 201
+    dose = create_response.json()["dose"]
+    assert dose["name"] == "Ibuprofen"
+    assert dose["timeValue"] == "09:30"
+    assert dose["icon"] == "liquid"
+    assert dose["color"] == "rainbow"
+    assert dose["recurrenceInterval"] == 2
+    assert dose["recurrenceUnit"] == "days"
+
+    update_response = client.patch(
+        f"/api/medications/schedule/doses/{dose['id']}/",
+        data=json.dumps(
+            {
+                "dayOfWeek": 6,
+                "time": "21:00",
+                "icon": "injection",
+                "color": "indigo",
+                "recurrenceInterval": 1,
+                "recurrenceUnit": "weeks",
+            }
+        ),
+        content_type="application/json",
+    )
+
+    assert update_response.status_code == 200
+    assert update_response.json()["dose"]["timeValue"] == "21:00"
+    assert update_response.json()["dose"]["icon"] == "injection"
+    assert update_response.json()["dose"]["color"] == "indigo"
+    assert update_response.json()["dose"]["recurrenceUnit"] == "weeks"
+
+    delete_response = client.delete(f"/api/medications/schedule/doses/{dose['id']}/")
+
+    assert delete_response.status_code == 204
+    assert not MedicationDose.objects.filter(pk=dose["id"]).exists()
+
+
+def test_schedule_dose_rejects_medications_not_saved_to_the_account():
+    client, _ = login_client("member@example.com")
+
+    response = client.post(
+        "/api/medications/schedule/doses/",
+        data=json.dumps(
+            {
+                "name": "Not saved",
+                "dayOfWeek": 0,
+                "time": "08:00",
+                "icon": "pill",
+                "color": "green",
+                "recurrenceInterval": 1,
+                "recurrenceUnit": "weeks",
+            }
+        ),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400

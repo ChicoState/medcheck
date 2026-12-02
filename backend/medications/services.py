@@ -54,15 +54,22 @@ def serialize_schedule(schedule, saved_medication_names):
     for dose in schedule.doses.all():
         if dose.medication_name.casefold() not in saved_names:
             continue
-        schedule_by_day[DAY_NAMES[dose.day_of_week]].append(
-            {
-                "id": dose.pk,
-                "name": dose.medication_name,
-                "time": dose.time.strftime("%I:%M %p").lstrip("0"),
-                "food": "with food" if dose.with_food else "without food",
-            }
-        )
+        schedule_by_day[DAY_NAMES[dose.day_of_week]].append(serialize_dose(dose))
     return schedule_by_day
+
+
+def serialize_dose(dose):
+    return {
+        "id": dose.pk,
+        "name": dose.medication_name,
+        "time": dose.time.strftime("%I:%M %p").lstrip("0"),
+        "timeValue": dose.time.strftime("%H:%M"),
+        "food": "with food" if dose.with_food else "without food",
+        "icon": dose.icon,
+        "color": dose.color,
+        "recurrenceInterval": dose.recurrence_interval,
+        "recurrenceUnit": dose.recurrence_unit,
+    }
 
 
 def serialize_account_schedule(user):

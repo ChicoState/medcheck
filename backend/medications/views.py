@@ -1,20 +1,39 @@
 import hashlib
 import json
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from functools import wraps
+from typing import TypedDict
 from uuid import UUID
 
 from django.core.cache import cache
+from django.db import IntegrityError
 from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
 from .interactions import check_label_pair
-from .models import Medication, NotificationSettings, RefillReminder, SavedMedication
+from .models import (
+    Medication,
+    MedicationDose,
+    NotificationSettings,
+    RefillReminder,
+    SavedMedication,
+)
 from .provider import ProviderError, get_label, search_labels, source_url
-from .services import serialize_account_schedule
+from .services import get_or_create_schedule, serialize_account_schedule, serialize_dose
 
 FRESH_FOR = timedelta(hours=24)
+
+
+class DoseValues(TypedDict):
+    medication_name: str
+    day_of_week: int
+    time: time
+    icon: str
+    color: str
+    recurrence_interval: int
+    recurrence_unit: str
 
 
 def _error(code, message, status):
@@ -299,6 +318,132 @@ def authenticated_api(view):
 @authenticated_api
 def schedule(request):
     return JsonResponse({"schedule": serialize_account_schedule(request.user)})
+
+
+def _dose_input(request, body, existing=None) -> tuple[DoseValues | None, str | None]:
+    if not isinstance(body, dict):
+        return None, "Enter schedule details as JSON."
+
+    name = body.get("name", existing.medication_name if existing else "")
+    if not isinstance(name, str):
+        return None, "Choose a saved medication."
+    name = name.strip()
+    if not name or len(name) > 200:
+        return None, "Choose a saved medication."
+    if not SavedMedication.objects.filter(
+        user=request.user, medication__display_name__iexact=name
+    ).exists():
+        return None, "Choose a medication from My Medication."
+
+    day_of_week = body.get("dayOfWeek", existing.day_of_week if existing else None)
+    if (
+        isinstance(day_of_week, bool)
+        or not isinstance(day_of_week, int)
+        or not 0 <= day_of_week <= 6
+    ):
+        return None, "Choose a valid day."
+
+    time_value = body.get(
+        "time",
+        existing.time.strftime("%H:%M") if existing else "",
+    )
+    try:
+        parsed_time = time.fromisoformat(time_value)
+    except (TypeError, ValueError):
+        return None, "Enter a valid time."
+
+    icon = body.get("icon", existing.icon if existing else MedicationDose.Icon.PILL)
+    color = body.get("color", existing.color if existing else MedicationDose.Color.GREEN)
+    if not isinstance(icon, str) or icon not in MedicationDose.Icon.values:
+        return None, "Choose a valid medication icon."
+    if not isinstance(color, str) or color not in MedicationDose.Color.values:
+        return None, "Choose a valid medication color."
+
+    recurrence_interval = body.get(
+        "recurrenceInterval",
+        existing.recurrence_interval if existing else 1,
+    )
+    if (
+        isinstance(recurrence_interval, bool)
+        or not isinstance(recurrence_interval, int)
+        or not 1 <= recurrence_interval <= 365
+    ):
+        return None, "Recurrence must be between 1 and 365."
+    recurrence_unit = body.get(
+        "recurrenceUnit",
+        existing.recurrence_unit if existing else MedicationDose.RecurrenceUnit.WEEKS,
+    )
+    if (
+        not isinstance(recurrence_unit, str)
+        or recurrence_unit not in MedicationDose.RecurrenceUnit.values
+    ):
+        return None, "Choose days or weeks for recurrence."
+
+    values: DoseValues = {
+        "medication_name": name,
+        "day_of_week": day_of_week,
+        "time": parsed_time,
+        "icon": icon,
+        "color": color,
+        "recurrence_interval": recurrence_interval,
+        "recurrence_unit": recurrence_unit,
+    }
+    return values, None
+
+
+@require_http_methods(["POST"])
+@authenticated_api
+def create_schedule_dose(request):
+    try:
+        body = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _error("INVALID_INPUT", "Enter schedule details as JSON.", 400)
+    values, error = _dose_input(request, body)
+    if error or values is None:
+        return _error("INVALID_INPUT", error, 400)
+    schedule = get_or_create_schedule(request.user)
+    try:
+        dose = MedicationDose.objects.create(
+            schedule=schedule,
+            with_food=False,
+            category=(
+                MedicationDose.Category.VITAMIN
+                if values["medication_name"].casefold().startswith("vitamin")
+                else MedicationDose.Category.MEDICATION
+            ),
+            **values,
+        )
+    except IntegrityError:
+        return _error("DUPLICATE_DOSE", "That medication is already scheduled at that time.", 409)
+    return JsonResponse({"dose": serialize_dose(dose)}, status=201)
+
+
+@require_http_methods(["PATCH", "DELETE"])
+@authenticated_api
+def schedule_dose(request, dose_id):
+    dose = get_object_or_404(MedicationDose, pk=dose_id, schedule__user=request.user)
+    if request.method == "DELETE":
+        dose.delete()
+        return HttpResponse(status=204)
+    try:
+        body = json.loads(request.body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return _error("INVALID_INPUT", "Enter schedule details as JSON.", 400)
+    values, error = _dose_input(request, body, dose)
+    if error or values is None:
+        return _error("INVALID_INPUT", error, 400)
+    for field, value in values.items():
+        setattr(dose, field, value)
+    dose.category = (
+        MedicationDose.Category.VITAMIN
+        if dose.medication_name.casefold().startswith("vitamin")
+        else MedicationDose.Category.MEDICATION
+    )
+    try:
+        dose.save()
+    except IntegrityError:
+        return _error("DUPLICATE_DOSE", "That medication is already scheduled at that time.", 409)
+    return JsonResponse({"dose": serialize_dose(dose)})
 
 
 def _notification_settings_data(settings):

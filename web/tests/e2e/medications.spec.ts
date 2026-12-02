@@ -135,6 +135,147 @@ test("search, inspect, sign in, save, review, and remove a label", async ({
   ).toBeVisible();
 });
 
+test("dragging a saved medication opens the schedule editor and supports dose actions", async ({
+  page,
+}) => {
+  const savedMedicine = {
+    ...medicine,
+    savedId: 1,
+    savedAt: "2026-10-19T00:00:00Z",
+    labelEffectiveDate: null,
+    isStale: false,
+  };
+  const user = { id: 1, email: "member@example.com" };
+  let doseId = 42;
+  let removed = false;
+
+  await page.route("**/api/auth/**", (route) =>
+    route.fulfill({
+      json: route.request().url().includes("/csrf/")
+        ? { csrfToken: "token" }
+        : { user },
+    }),
+  );
+  await page.route("**/api/saved-medications/**", (route) =>
+    route.fulfill({
+      json: { data: removed ? [] : [savedMedicine], pagination },
+    }),
+  );
+  await page.route("**/api/medications/schedule/doses/", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    const values = route.request().postDataJSON();
+    return route.fulfill({
+      status: 201,
+      json: {
+        dose: {
+          id: doseId,
+          name: values.name,
+          time: "9:30 AM",
+          timeValue: values.time,
+          food: "without food",
+          icon: values.icon,
+          color: values.color,
+          recurrenceInterval: values.recurrenceInterval,
+          recurrenceUnit: values.recurrenceUnit,
+        },
+      },
+    });
+  });
+  await page.route("**/api/medications/schedule/doses/*/", async (route) => {
+    if (route.request().method() === "DELETE") {
+      removed = true;
+      return route.fulfill({ status: 204 });
+    }
+    const values = route.request().postDataJSON();
+    return route.fulfill({
+      json: {
+        dose: {
+          id: doseId,
+          name: medicine.displayName,
+          time: "10:00 AM",
+          timeValue: values.time,
+          food: "without food",
+          icon: values.icon,
+          color: values.color,
+          recurrenceInterval: values.recurrenceInterval,
+          recurrenceUnit: values.recurrenceUnit,
+        },
+      },
+    });
+  });
+
+  await page.goto("/my-medication");
+  const savedRow = page.locator(".saved-medicine-item");
+  await expect(savedRow).toBeVisible();
+  await page.evaluate(() => {
+    const source = document.querySelector<HTMLAnchorElement>(
+      ".saved-medicine-item a",
+    );
+    const target = document.querySelector<HTMLButtonElement>(".organizer-day");
+    if (!source || !target) throw new Error("Drag source or target not found");
+    const dataTransfer = new DataTransfer();
+    source.dispatchEvent(
+      new DragEvent("dragstart", { bubbles: true, dataTransfer }),
+    );
+    target.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, dataTransfer }),
+    );
+    target.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, dataTransfer }),
+    );
+    source.dispatchEvent(
+      new DragEvent("dragend", { bubbles: true, dataTransfer }),
+    );
+  });
+  await expect(
+    page.getByRole("heading", { name: "Schedule Ibuprofen Dye Free" }),
+  ).toBeVisible();
+  await page.getByLabel("Time to take").fill("09:30");
+  await page.locator('input[name="schedule-icon"][value="liquid"]').check();
+  await expect(
+    page.locator('input[name="schedule-color"][value="pink"]'),
+  ).toHaveCount(1);
+  await expect(
+    page.locator('input[name="schedule-color"][value="rainbow"]'),
+  ).toHaveCount(1);
+  await page.locator('input[name="schedule-color"][value="rainbow"]').check();
+  await page.getByLabel("Recurrence number").fill("2");
+  await page.getByLabel("Recurrence unit").selectOption("days");
+  await page.getByRole("button", { name: "Add to organizer" }).click();
+  await expect(page.getByText("Every 2 days")).toBeVisible();
+
+  await page.locator(".dose-main").click();
+  await expect(
+    page.getByRole("heading", { name: "Edit scheduled medication" }),
+  ).toBeVisible();
+  await page.getByLabel("Time to take").fill("10:00");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("10:00 AM")).toBeVisible();
+
+  const takenButton = page.getByRole("button", {
+    name: "Mark Ibuprofen Dye Free as taken",
+  });
+  await takenButton.click();
+  await expect(
+    page.getByRole("button", {
+      name: "Mark Ibuprofen Dye Free as not taken",
+    }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("button", { name: "Remove Ibuprofen Dye Free from schedule" })
+    .click();
+  const removeDialog = page.getByRole("dialog", {
+    name: "Remove scheduled medication",
+  });
+  await expect(removeDialog).toBeVisible();
+  await removeDialog
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(
+    page.getByText("No medicines scheduled for this day."),
+  ).toBeVisible();
+});
+
 test("shows provider errors without losing the search form", async ({
   page,
 }) => {
@@ -247,7 +388,11 @@ test("automatically checks the full library, keeps partial results, and rechecks
     page.getByText("Screening finished. 2 of 3 pairs checked successfully."),
   ).toBeVisible();
   expect(pairs).toHaveLength(3);
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("region", { name: "Interaction screening" })
+      .getByRole("checkbox"),
+  ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check labels" })).toHaveCount(
     0,
   );

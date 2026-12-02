@@ -56,6 +56,29 @@ class MedicationDose(models.Model):
         MEDICATION = "medication", "Medication"
         VITAMIN = "vitamin", "Vitamin"
 
+    class Icon(models.TextChoices):
+        PILL = "pill", "Pill"
+        INJECTION = "injection", "Injection"
+        LIQUID = "liquid", "Liquid"
+
+    class Color(models.TextChoices):
+        RED = "red", "Red"
+        ORANGE = "orange", "Orange"
+        YELLOW = "yellow", "Yellow"
+        GREEN = "green", "Green"
+        BLUE = "blue", "Blue"
+        INDIGO = "indigo", "Indigo"
+        VIOLET = "violet", "Violet"
+        BLACK = "black", "Black"
+        SILVER = "silver", "Silver"
+        GOLD = "gold", "Gold"
+        PINK = "pink", "Pink"
+        RAINBOW = "rainbow", "Rainbow"
+
+    class RecurrenceUnit(models.TextChoices):
+        DAYS = "days", "Days"
+        WEEKS = "weeks", "Weeks"
+
     schedule = models.ForeignKey(
         MedicationSchedule,
         on_delete=models.CASCADE,
@@ -69,6 +92,16 @@ class MedicationDose(models.Model):
         max_length=16,
         choices=Category.choices,
         default=Category.MEDICATION,
+    )
+    icon = models.CharField(max_length=16, choices=Icon.choices, default=Icon.PILL)
+    color = models.CharField(max_length=16, choices=Color.choices, default=Color.GREEN)
+    recurrence_interval = models.PositiveSmallIntegerField(
+        default=1,  # pyright: ignore[reportArgumentType]
+    )
+    recurrence_unit = models.CharField(
+        max_length=8,
+        choices=RecurrenceUnit.choices,
+        default=RecurrenceUnit.WEEKS,
     )
 
     class Meta:
