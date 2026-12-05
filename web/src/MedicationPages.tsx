@@ -537,12 +537,9 @@ function MedicineLink({
       draggable={draggable}
       onDragStart={onDragStart}
     >
-      {draggable && (
-        <span className="drag-handle" aria-hidden="true">
-          ⠿
-        </span>
-      )}
-      {medicine.displayName}
+      <span className={draggable ? "drag-title" : undefined}>
+        {medicine.displayName}
+      </span>
     </Link>
   );
 }

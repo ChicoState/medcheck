@@ -775,14 +775,19 @@ h1 {
   text-transform: uppercase;
 }
 
-.drag-handle {
+.drag-title {
   display: inline-block;
-  margin-right: 0.35rem;
-  color: #6c9a7d;
+  border-radius: 0.55rem;
+  padding: 0.45rem 0.75rem;
+  background: #2f6b4f;
+  color: #fffefa;
   cursor: grab;
-  font-size: 1.1em;
-  line-height: 1;
   user-select: none;
+}
+
+.saved-medicine-item a[draggable="true"]:focus-visible .drag-title,
+.saved-medicine-item a[draggable="true"]:hover .drag-title {
+  background: #24563f;
 }
 
 .saved-medicine-item a[draggable="true"] {
@@ -790,7 +795,7 @@ h1 {
 }
 
 .saved-medicine-item a[draggable="true"]:active,
-.drag-handle:active {
+.drag-title:active {
   cursor: grabbing;
 }
 
