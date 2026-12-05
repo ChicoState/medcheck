@@ -54,8 +54,19 @@ def serialize_schedule(schedule, saved_medication_names):
     for dose in schedule.doses.all():
         if dose.medication_name.casefold() not in saved_names:
             continue
-        schedule_by_day[DAY_NAMES[dose.day_of_week]].append(serialize_dose(dose))
+        serialized = serialize_dose(dose)
+        for day_of_week in range(7):
+            if dose_occurs_on_day(dose, day_of_week):
+                schedule_by_day[DAY_NAMES[day_of_week]].append(serialized)
+    for doses in schedule_by_day.values():
+        doses.sort(key=lambda dose: dose["timeValue"])
     return schedule_by_day
+
+
+def dose_occurs_on_day(dose, day_of_week):
+    if dose.recurrence_unit == MedicationDose.RecurrenceUnit.DAYS:
+        return (day_of_week - dose.day_of_week) % dose.recurrence_interval == 0
+    return day_of_week == dose.day_of_week
 
 
 def serialize_dose(dose):

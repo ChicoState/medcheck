@@ -120,26 +120,6 @@ function WeeklyOrganizer({
     }
   }
 
-  function replaceDose(nextDose: ScheduledMedicine, oldId?: number) {
-    const dayName = days.find(
-      (day) => day.dayOfWeek === dialog?.dayOfWeek,
-    )?.name;
-    if (!dayName) return;
-    setSchedule((current) => {
-      if (!current) return current;
-      const next = Object.fromEntries(
-        Object.entries(current).map(([name, doses]) => [
-          name,
-          doses.filter((dose) => dose.id !== oldId && dose.id !== nextDose.id),
-        ]),
-      ) as MedicationSchedule;
-      next[dayName] = [...(next[dayName] ?? []), nextDose].sort((a, b) =>
-        (a.timeValue ?? a.time).localeCompare(b.timeValue ?? b.time),
-      );
-      return next;
-    });
-  }
-
   async function saveDose(
     values: Omit<ScheduleDoseInput, "name"> & { emailReminders: boolean },
   ) {
@@ -161,10 +141,9 @@ function WeeklyOrganizer({
       recurrenceInterval: values.recurrenceInterval,
       recurrenceUnit: values.recurrenceUnit,
     };
-    const savedDose = scheduled
-      ? await updateScheduleDose(scheduled.id, doseValues)
-      : await createScheduleDose(doseValues);
-    replaceDose(savedDose, scheduled?.id);
+    if (scheduled) await updateScheduleDose(scheduled.id, doseValues);
+    else await createScheduleDose(doseValues);
+    setSchedule(await currentMedicationSchedule());
     setDialog(null);
   }
 

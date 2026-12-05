@@ -148,6 +148,43 @@ test("dragging a saved medication opens the schedule editor and supports dose ac
   const user = { id: 1, email: "member@example.com" };
   let doseId = 42;
   let removed = false;
+  const dayNames = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ];
+  let mockedSchedule = Object.fromEntries(dayNames.map((day) => [day, []]));
+
+  function setMockedSchedule(values: Record<string, unknown>, time: string) {
+    const dayOfWeek = values.dayOfWeek as number;
+    const interval = values.recurrenceInterval as number;
+    const unit = values.recurrenceUnit as string;
+    const dose = {
+      id: doseId,
+      name: values.name as string,
+      time,
+      timeValue: values.time as string,
+      food: "without food",
+      icon: values.icon,
+      color: values.color,
+      recurrenceInterval: interval,
+      recurrenceUnit: unit,
+    };
+    mockedSchedule = Object.fromEntries(
+      dayNames.map((day, index) => [
+        day,
+        unit === "days" && (index - dayOfWeek) % interval === 0
+          ? [dose]
+          : index === dayOfWeek
+            ? [dose]
+            : [],
+      ]),
+    );
+  }
 
   await page.route("**/api/auth/**", (route) =>
     route.fulfill({
@@ -161,9 +198,13 @@ test("dragging a saved medication opens the schedule editor and supports dose ac
       json: { data: removed ? [] : [savedMedicine], pagination },
     }),
   );
+  await page.route("**/api/medications/schedule/", (route) =>
+    route.fulfill({ json: { schedule: mockedSchedule } }),
+  );
   await page.route("**/api/medications/schedule/doses/", async (route) => {
     expect(route.request().method()).toBe("POST");
     const values = route.request().postDataJSON();
+    setMockedSchedule(values, "9:30 AM");
     return route.fulfill({
       status: 201,
       json: {
@@ -187,6 +228,7 @@ test("dragging a saved medication opens the schedule editor and supports dose ac
       return route.fulfill({ status: 204 });
     }
     const values = route.request().postDataJSON();
+    setMockedSchedule(values, "10:00 AM");
     return route.fulfill({
       json: {
         dose: {
@@ -243,14 +285,25 @@ test("dragging a saved medication opens the schedule editor and supports dose ac
   await page.getByLabel("Recurrence unit").selectOption("days");
   await page.getByRole("button", { name: "Add to organizer" }).click();
   await expect(page.getByText("Every 2 days")).toBeVisible();
+  await page.getByRole("button", { name: /Wednesday/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Ibuprofen Dye Free 9:30 AM/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Monday/ }).click();
 
   await page.locator(".dose-main").click();
   await expect(
     page.getByRole("heading", { name: "Edit scheduled medication" }),
   ).toBeVisible();
   await page.getByLabel("Time to take").fill("10:00");
+  await page.getByLabel("Recurrence number").fill("1");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("10:00 AM")).toBeVisible();
+  await page.getByRole("button", { name: /Tuesday/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Ibuprofen Dye Free 10:00 AM/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Monday/ }).click();
 
   const takenButton = page.getByRole("button", {
     name: "Mark Ibuprofen Dye Free as taken",

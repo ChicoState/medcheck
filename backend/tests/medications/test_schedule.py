@@ -186,3 +186,62 @@ def test_schedule_dose_rejects_medications_not_saved_to_the_account():
     )
 
     assert response.status_code == 400
+
+
+def test_schedule_expands_daily_recurrence_from_the_anchor_day():
+    client, user = login_client("member@example.com")
+    save_medication(user, "Prometrium", "50653b7c-7099-487e-9a01-e89781c21323")
+
+    create_response = client.post(
+        "/api/medications/schedule/doses/",
+        data=json.dumps(
+            {
+                "name": "Prometrium",
+                "dayOfWeek": 0,
+                "time": "20:00",
+                "icon": "pill",
+                "color": "green",
+                "recurrenceInterval": 1,
+                "recurrenceUnit": "days",
+            }
+        ),
+        content_type="application/json",
+    )
+
+    assert create_response.status_code == 201
+    schedule = client.get("/api/medications/schedule/").json()["schedule"]
+    daily_days = {
+        day
+        for day, doses in schedule.items()
+        if any(dose["name"] == "Prometrium" for dose in doses)
+    }
+    assert daily_days == {
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    }
+
+    dose_id = create_response.json()["dose"]["id"]
+    update_response = client.patch(
+        f"/api/medications/schedule/doses/{dose_id}/",
+        data=json.dumps(
+            {
+                "recurrenceInterval": 2,
+                "recurrenceUnit": "days",
+            }
+        ),
+        content_type="application/json",
+    )
+
+    assert update_response.status_code == 200
+    schedule = client.get("/api/medications/schedule/").json()["schedule"]
+    every_other_day = {
+        day
+        for day, doses in schedule.items()
+        if any(dose["name"] == "Prometrium" for dose in doses)
+    }
+    assert every_other_day == {"Monday", "Wednesday", "Friday", "Sunday"}

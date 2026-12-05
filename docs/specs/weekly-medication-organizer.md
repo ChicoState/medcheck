@@ -24,9 +24,10 @@ and edited through the schedule dialog.
   for time, icon, color, recurrence, and dose-reminder settings.
 - Clicking a scheduled dose opens the same dialog. A dose can be marked taken
   for the current browser session or removed after confirmation.
-- Recurrence is stored and shown as metadata for the scheduled dose. Delivery
-  remains based on the existing weekly day/time notification behavior until a
-  date-anchored recurrence model is specified.
+- Recurrence is expanded from the selected anchor day across the visible week:
+  every 1 day appears on all seven days, while every 2 days from Monday
+  appears on Monday, Wednesday, Friday, and Sunday. Editing a recurrence
+  refreshes the week and removes days that no longer match.
 
 ## Testing Strategy
 
