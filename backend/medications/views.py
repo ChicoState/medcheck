@@ -290,6 +290,15 @@ def saved_collection(request):
     return JsonResponse({"savedId": saved.pk, "created": created}, status=201 if created else 200)
 
 
+@transaction.atomic
+def _delete_saved_medication(saved):
+    MedicationDose.objects.filter(
+        schedule__user=saved.user,
+        medication_name__iexact=saved.medication.display_name,
+    ).delete()
+    saved.delete()
+
+
 @require_http_methods(["DELETE"])
 def saved_item(request, saved_id):
     if not request.user.is_authenticated:
@@ -301,12 +310,7 @@ def saved_item(request, saved_id):
     )
     if saved is None:
         return _error("NOT_FOUND", "Saved medication not found.", 404)
-    with transaction.atomic():
-        MedicationDose.objects.filter(
-            schedule__user=request.user,
-            medication_name__iexact=saved.medication.display_name,
-        ).delete()
-        saved.delete()
+    _delete_saved_medication(saved)
     return HttpResponse(status=204)
 
 
