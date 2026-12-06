@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import time, timedelta
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -9,7 +9,7 @@ from django.core.cache import cache
 from django.test import Client as DjangoClient
 from django.utils import timezone
 
-from medications.models import Medication
+from medications.models import Medication, MedicationDose, MedicationSchedule
 from medications.provider import ProviderError
 
 pytestmark = pytest.mark.django_db
@@ -102,6 +102,36 @@ def test_detail_save_list_and_remove_are_private_and_persistent():
     assert second.delete(f"{url}{saved_id}/", HTTP_X_CSRFTOKEN=second_token).status_code == 404
     assert first.delete(f"{url}{saved_id}/", HTTP_X_CSRFTOKEN=token).status_code == 204
     assert first.get(url).json()["data"] == []
+
+
+def test_removing_saved_medication_also_removes_its_schedule_doses():
+    first, token = signed_in_client()
+    user = get_user_model().objects.get(email="one@example.com")
+    with patch("medications.views.get_label", return_value=LABEL):
+        saved = first.post(
+            "/api/saved-medications/",
+            json.dumps({"provider": "openfda", "externalId": LABEL_ID}),
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+    assert saved.status_code == 201
+    schedule = MedicationSchedule.objects.create(user=user)
+    dose = MedicationDose.objects.create(
+        schedule=schedule,
+        day_of_week=0,
+        medication_name=LABEL["displayName"],
+        time=time(8, 0),
+        with_food=False,
+    )
+
+    response = first.delete(
+        f"/api/saved-medications/{saved.json()['savedId']}/",
+        HTTP_X_CSRFTOKEN=token,
+    )
+
+    assert response.status_code == 204
+    assert not MedicationDose.objects.filter(pk=dose.pk).exists()
+    assert first.get("/api/saved-medications/").json()["data"] == []
 
 
 def test_provider_failure_is_safe():

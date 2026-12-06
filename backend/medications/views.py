@@ -6,13 +6,13 @@ from typing import TypedDict
 from uuid import UUID
 
 from django.core.cache import cache
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
-from .interactions import check_label_pair
+from .interactions import check_label_pair, schedule_interaction_warnings
 from .models import (
     Medication,
     MedicationDose,
@@ -294,12 +294,20 @@ def saved_collection(request):
 def saved_item(request, saved_id):
     if not request.user.is_authenticated:
         return _error("AUTH_REQUIRED", "Sign in to update saved medications.", 401)
-    deleted, _ = SavedMedication.objects.filter(pk=saved_id, user=request.user).delete()
-    return (
-        HttpResponse(status=204)
-        if deleted
-        else _error("NOT_FOUND", "Saved medication not found.", 404)
+    saved = (
+        SavedMedication.objects.filter(pk=saved_id, user=request.user)
+        .select_related("medication")
+        .first()
     )
+    if saved is None:
+        return _error("NOT_FOUND", "Saved medication not found.", 404)
+    with transaction.atomic():
+        MedicationDose.objects.filter(
+            schedule__user=request.user,
+            medication_name__iexact=saved.medication.display_name,
+        ).delete()
+        saved.delete()
+    return HttpResponse(status=204)
 
 
 def authenticated_api(view):
@@ -317,7 +325,20 @@ def authenticated_api(view):
 @require_GET
 @authenticated_api
 def schedule(request):
-    return JsonResponse({"schedule": serialize_account_schedule(request.user)})
+    schedule_data = serialize_account_schedule(request.user)
+    saved_medications = SavedMedication.objects.filter(user=request.user).select_related(
+        "medication"
+    )
+    labels_by_name = {
+        item.medication.display_name.casefold(): _details(item.medication, True)
+        for item in saved_medications
+    }
+    return JsonResponse(
+        {
+            "schedule": schedule_data,
+            "interactionWarnings": schedule_interaction_warnings(schedule_data, labels_by_name),
+        }
+    )
 
 
 def _dose_input(request, body, existing=None) -> tuple[DoseValues | None, str | None]:

@@ -477,6 +477,117 @@ test("automatically checks the full library, keeps partial results, and rechecks
   expect(errors).toEqual([]);
 });
 
+test("shows an accessible warning on both scheduled interaction occurrences", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me/", (route) =>
+    route.fulfill({
+      json: { user: { id: 1, email: "member@example.com" } },
+    }),
+  );
+  await page.route("**/api/saved-medications/**", (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            ...medicine,
+            savedId: 1,
+            savedAt: "2026-10-19",
+            labelEffectiveDate: null,
+            isStale: false,
+          },
+          {
+            ...medicine,
+            externalId: "second-label",
+            displayName: "Aspirin",
+            savedId: 2,
+            savedAt: "2026-10-19",
+            labelEffectiveDate: null,
+            isStale: false,
+          },
+        ],
+        pagination,
+      },
+    }),
+  );
+  await page.route("**/api/medications/interactions/check/", (route) =>
+    route.fulfill({
+      json: {
+        status: "no_label_match",
+        medications: [],
+        findings: [],
+        disclaimer: "No match does not prove safety.",
+      },
+    }),
+  );
+  await page.route("**/api/medications/schedule/", (route) =>
+    route.fulfill({
+      json: {
+        schedule: {
+          Monday: [
+            {
+              id: 11,
+              name: "Ibuprofen Dye Free",
+              time: "8:00 AM",
+              food: "with food",
+            },
+            { id: 12, name: "Aspirin", time: "9:00 AM", food: "without food" },
+          ],
+          Tuesday: [],
+          Wednesday: [],
+          Thursday: [],
+          Friday: [],
+          Saturday: [],
+          Sunday: [],
+        },
+        interactionWarnings: [
+          {
+            occurrenceKey: "11:0",
+            day: "Monday",
+            medicationName: "Ibuprofen Dye Free",
+            otherMedicationName: "Aspirin",
+            otherTime: "9:00 AM",
+            matchedTerm: "aspirin",
+            findings: [
+              {
+                sourceMedication: "Ibuprofen Dye Free",
+                targetMedication: "Aspirin",
+                matchedTerm: "aspirin",
+                text: "Review these medicines with a pharmacist.",
+                sourceUrl: "https://api.fda.gov/drug/label.json",
+                labelEffectiveDate: null,
+                datasetUpdatedAt: null,
+              },
+            ],
+            disclaimer: "No match does not prove safety.",
+          },
+          {
+            occurrenceKey: "12:0",
+            day: "Monday",
+            medicationName: "Aspirin",
+            otherMedicationName: "Ibuprofen Dye Free",
+            otherTime: "8:00 AM",
+            matchedTerm: "aspirin",
+            findings: [],
+            disclaimer: "No match does not prove safety.",
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto("/my-medication");
+  await page.getByRole("button", { name: /Monday/ }).click();
+  const warnings = page.getByRole("button", {
+    name: /Potential interaction between/,
+  });
+  await expect(warnings).toHaveCount(2);
+  await warnings.first().click();
+  await expect(
+    page.getByText(/Review these medicines with a pharmacist/),
+  ).toBeVisible();
+});
+
 test("typing in search and account inputs keeps the page rendered", async ({
   page,
 }) => {

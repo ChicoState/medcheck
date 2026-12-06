@@ -34,6 +34,7 @@ import {
   RefillReminder,
   ScheduleDoseInput,
   ScheduledMedicine,
+  ScheduleInteractionWarning,
   createScheduleDose,
   removeScheduleDose,
   updateScheduleDose,
@@ -62,11 +63,17 @@ function scheduleMedicineName(medicine: SavedMedication | ScheduledMedicine) {
 
 function WeeklyOrganizer({
   savedMedicines,
+  scheduleRefreshToken,
 }: {
   savedMedicines: SavedMedication[];
+  scheduleRefreshToken: number;
 }) {
   const [selectedDay, setSelectedDay] = useState("Monday");
   const [schedule, setSchedule] = useState<MedicationSchedule | null>(null);
+  const [interactionWarnings, setInteractionWarnings] = useState<
+    ScheduleInteractionWarning[]
+  >([]);
+  const [openWarningKey, setOpenWarningKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<ScheduleDialogState | null>(null);
   const [removeId, setRemoveId] = useState<number | null>(null);
@@ -89,13 +96,14 @@ function WeeklyOrganizer({
 
   useEffect(() => {
     Promise.all([currentMedicationSchedule(), notificationSettings()]).then(
-      ([nextSchedule, nextSettings]) => {
-        setSchedule(nextSchedule);
+      ([nextResponse, nextSettings]) => {
+        setSchedule(nextResponse.schedule);
+        setInteractionWarnings(nextResponse.interactionWarnings);
         setEmailReminders(nextSettings.doseReminders);
       },
       (reason) => setError(message(reason)),
     );
-  }, []);
+  }, [scheduleRefreshToken]);
 
   const selectedMedicines = schedule?.[selectedDay] ?? [];
 
@@ -143,7 +151,9 @@ function WeeklyOrganizer({
     };
     if (scheduled) await updateScheduleDose(scheduled.id, doseValues);
     else await createScheduleDose(doseValues);
-    setSchedule(await currentMedicationSchedule());
+    const nextResponse = await currentMedicationSchedule();
+    setSchedule(nextResponse.schedule);
+    setInteractionWarnings(nextResponse.interactionWarnings);
     setDialog(null);
   }
 
@@ -243,50 +253,24 @@ function WeeklyOrganizer({
         </div>
         {selectedMedicines.length > 0 ? (
           <ul className="dose-list">
-            {selectedMedicines.map((medicine) => (
-              <li
-                className={`dose-card dose-color-${medicine.color ?? "green"} ${
-                  takenIds.has(medicine.id) ? "dose-taken" : ""
-                }`}
-                key={medicine.id}
-              >
-                <button
-                  className="dose-main"
-                  type="button"
-                  onClick={() =>
-                    setDialog({
-                      medicine,
-                      dayName: selectedDay,
-                      dayOfWeek:
-                        days.find((day) => day.name === selectedDay)
-                          ?.dayOfWeek ?? 0,
-                    })
-                  }
+            {selectedMedicines.map((medicine) => {
+              const warning = interactionWarnings.find(
+                (item) =>
+                  item.occurrenceKey ===
+                  `${medicine.id}:${days.findIndex((day) => day.name === selectedDay)}`,
+              );
+              const warningId = `interaction-warning-${medicine.id}-${selectedDay}`;
+              const warningOpen = warning?.occurrenceKey === openWarningKey;
+              return (
+                <li
+                  className={`dose-card dose-color-${medicine.color ?? "green"} ${
+                    takenIds.has(medicine.id) ? "dose-taken" : ""
+                  }`}
+                  key={medicine.id}
                 >
-                  <span
-                    className={`dose-icon ${medicine.icon ?? "pill"}`}
-                    aria-hidden="true"
-                  >
-                    {doseGlyph(medicine.icon)}
-                  </span>
-                  <span className="dose-copy">
-                    <strong>{medicine.name}</strong>
-                    <span>{medicine.time}</span>
-                    <small>
-                      Every {medicine.recurrenceInterval ?? 1}{" "}
-                      {medicine.recurrenceUnit ?? "weeks"}
-                    </small>
-                  </span>
-                </button>
-                <span className={`food-badge ${medicine.food}`}>
-                  {medicine.food === "with food"
-                    ? "Take with food"
-                    : "Take without food"}
-                </span>
-                <div className="dose-actions">
                   <button
+                    className="dose-main"
                     type="button"
-                    aria-label={`Edit ${medicine.name} schedule`}
                     onClick={() =>
                       setDialog({
                         medicine,
@@ -297,57 +281,131 @@ function WeeklyOrganizer({
                       })
                     }
                   >
-                    Info
+                    <span
+                      className={`dose-icon ${medicine.icon ?? "pill"}`}
+                      aria-hidden="true"
+                    >
+                      {doseGlyph(medicine.icon)}
+                    </span>
+                    <span className="dose-copy">
+                      <strong>{medicine.name}</strong>
+                      <span>{medicine.time}</span>
+                      <small>
+                        Every {medicine.recurrenceInterval ?? 1}{" "}
+                        {medicine.recurrenceUnit ?? "weeks"}
+                      </small>
+                    </span>
                   </button>
-                  <button
-                    type="button"
-                    className={takenIds.has(medicine.id) ? "taken-action" : ""}
-                    aria-label={
-                      takenIds.has(medicine.id)
-                        ? `Mark ${medicine.name} as not taken`
-                        : `Mark ${medicine.name} as taken`
-                    }
-                    aria-pressed={takenIds.has(medicine.id)}
-                    onClick={() =>
-                      setTakenIds((current) => {
-                        const next = new Set(current);
-                        if (next.has(medicine.id)) next.delete(medicine.id);
-                        else next.add(medicine.id);
-                        return next;
-                      })
-                    }
-                  >
-                    ✓
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${medicine.name} from schedule`}
-                    onClick={() => setRemoveId(medicine.id)}
-                  >
-                    …
-                  </button>
-                </div>
-                {removeId === medicine.id && (
-                  <div
-                    className="dose-remove-popover"
-                    role="dialog"
-                    aria-label="Remove scheduled medication"
-                  >
-                    <span>Remove {medicine.name} from this organizer?</span>
+                  <span className={`food-badge ${medicine.food}`}>
+                    {medicine.food === "with food"
+                      ? "Take with food"
+                      : "Take without food"}
+                  </span>
+                  <div className="dose-actions">
                     <button
                       type="button"
-                      disabled={busyId === medicine.id}
-                      onClick={() => removeDose(medicine)}
+                      aria-label={`Edit ${medicine.name} schedule`}
+                      onClick={() =>
+                        setDialog({
+                          medicine,
+                          dayName: selectedDay,
+                          dayOfWeek:
+                            days.find((day) => day.name === selectedDay)
+                              ?.dayOfWeek ?? 0,
+                        })
+                      }
                     >
-                      {busyId === medicine.id ? "Removing…" : "Remove"}
+                      Info
                     </button>
-                    <button type="button" onClick={() => setRemoveId(null)}>
-                      Cancel
+                    <button
+                      type="button"
+                      className={
+                        takenIds.has(medicine.id) ? "taken-action" : ""
+                      }
+                      aria-label={
+                        takenIds.has(medicine.id)
+                          ? `Mark ${medicine.name} as not taken`
+                          : `Mark ${medicine.name} as taken`
+                      }
+                      aria-pressed={takenIds.has(medicine.id)}
+                      onClick={() =>
+                        setTakenIds((current) => {
+                          const next = new Set(current);
+                          if (next.has(medicine.id)) next.delete(medicine.id);
+                          else next.add(medicine.id);
+                          return next;
+                        })
+                      }
+                    >
+                      ✓
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${medicine.name} from schedule`}
+                      onClick={() => setRemoveId(medicine.id)}
+                    >
+                      …
                     </button>
                   </div>
-                )}
-              </li>
-            ))}
+                  {removeId === medicine.id && (
+                    <div
+                      className="dose-remove-popover"
+                      role="dialog"
+                      aria-label="Remove scheduled medication"
+                    >
+                      <span>Remove {medicine.name} from this organizer?</span>
+                      <button
+                        type="button"
+                        disabled={busyId === medicine.id}
+                        onClick={() => removeDose(medicine)}
+                      >
+                        {busyId === medicine.id ? "Removing…" : "Remove"}
+                      </button>
+                      <button type="button" onClick={() => setRemoveId(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                  {warning && (
+                    <button
+                      className="interaction-warning"
+                      type="button"
+                      title={`Potential interaction with ${warning.otherMedicationName} at ${warning.otherTime}.`}
+                      aria-label={`Potential interaction between ${medicine.name} and ${warning.otherMedicationName}. Show details.`}
+                      aria-expanded={warningOpen}
+                      aria-controls={warningId}
+                      onClick={() =>
+                        setOpenWarningKey(
+                          warningOpen ? null : warning.occurrenceKey,
+                        )
+                      }
+                    >
+                      <span aria-hidden="true">!</span>
+                    </button>
+                  )}
+                  {warning && warningOpen && (
+                    <p className="interaction-warning-details" id={warningId}>
+                      Potential interaction with {warning.otherMedicationName}{" "}
+                      at {warning.otherTime}.{" "}
+                      {warning.findings[0]?.text ??
+                        "Review the medication label."}{" "}
+                      {warning.findings[0]?.sourceUrl && (
+                        <>
+                          <a
+                            href={warning.findings[0].sourceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            View source label
+                          </a>{" "}
+                        </>
+                      )}
+                      {warning.disclaimer}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="organizer-empty">
@@ -1041,6 +1099,7 @@ export function SavedPage() {
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [scheduleRefreshToken, setScheduleRefreshToken] = useState(0);
   useEffect(() => {
     let active = true;
     setResults(null);
@@ -1069,6 +1128,7 @@ export function SavedPage() {
     try {
       await removeMedication(item.savedId);
       setConfirmId(null);
+      setScheduleRefreshToken((current) => current + 1);
       setResults(
         (current) =>
           current && {
@@ -1143,7 +1203,10 @@ export function SavedPage() {
                     )}
                     {confirmId === medicine.savedId ? (
                       <div className="remove-confirmation">
-                        <span>Remove this label from My Medication?</span>
+                        <span>
+                          Remove this label? Its organizer entries will also be
+                          removed.
+                        </span>
                         <button
                           type="button"
                           disabled={busyId === medicine.savedId}
@@ -1201,7 +1264,10 @@ export function SavedPage() {
             </button>
           </div>
         ))}
-      <WeeklyOrganizer savedMedicines={results?.data ?? []} />
+      <WeeklyOrganizer
+        savedMedicines={results?.data ?? []}
+        scheduleRefreshToken={scheduleRefreshToken}
+      />
       <NotificationPanel />
     </section>
   );

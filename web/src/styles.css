@@ -1075,6 +1075,48 @@ h1 {
   color: #4d626d;
 }
 
+.interaction-warning {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  color: #7a3c20;
+  cursor: pointer;
+  background: transparent;
+}
+
+.interaction-warning span {
+  display: grid;
+  width: 1.35rem;
+  height: 1.2rem;
+  place-items: center;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  background: #f2bd64;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding-top: 0.3rem;
+}
+
+.interaction-warning:hover span,
+.interaction-warning:focus-visible span {
+  background: #e49a3d;
+}
+
+.interaction-warning-details {
+  flex-basis: 100%;
+  margin: 0.25rem 0 0;
+  color: #604329;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.interaction-warning-details a {
+  color: #24563f;
+  font-weight: 700;
+}
+
 .organizer-empty {
   margin: 1rem 0 0;
   color: #60716b;

@@ -245,3 +245,29 @@ def test_schedule_expands_daily_recurrence_from_the_anchor_day():
         if any(dose["name"] == "Prometrium" for dose in doses)
     }
     assert every_other_day == {"Monday", "Wednesday", "Friday", "Sunday"}
+
+
+def test_schedule_includes_interaction_warnings_for_saved_medicines():
+    client, user = login_client("interaction@example.com")
+    save_medication(user, "Vitamin D", "40653b7c-7099-487e-9a01-e89781c21323")
+    save_medication(user, "Lisinopril", "50653b7c-7099-487e-9a01-e89781c21323")
+    Medication.objects.filter(display_name="Vitamin D").update(
+        label_sections=[
+            {
+                "key": "drug_interactions",
+                "title": "Drug interactions",
+                "text": "Use with lisinopril only with professional guidance.",
+            }
+        ]
+    )
+    Medication.objects.filter(display_name="Lisinopril").update(generic_name="LISINOPRIL")
+
+    response = client.get("/api/medications/schedule/")
+
+    assert response.status_code == 200
+    warnings = response.json()["interactionWarnings"]
+    assert warnings
+    assert {warning["medicationName"] for warning in warnings} == {
+        "Vitamin D",
+        "Lisinopril",
+    }

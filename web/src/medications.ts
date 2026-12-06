@@ -193,6 +193,22 @@ export type ScheduleDoseInput = {
   recurrenceUnit: ScheduledMedicine["recurrenceUnit"];
 };
 
+export type ScheduleInteractionWarning = {
+  occurrenceKey: string;
+  day: string;
+  medicationName: string;
+  otherMedicationName: string;
+  otherTime: string;
+  matchedTerm: string;
+  findings: InteractionFinding[];
+  disclaimer: string;
+};
+
+export type MedicationScheduleResponse = {
+  schedule: MedicationSchedule;
+  interactionWarnings: ScheduleInteractionWarning[];
+};
+
 async function readJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
@@ -201,7 +217,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-export async function currentMedicationSchedule(): Promise<MedicationSchedule> {
+export async function currentMedicationSchedule(): Promise<MedicationScheduleResponse> {
   let response: Response;
   try {
     response = await fetch("/api/medications/schedule/", {
@@ -221,11 +237,17 @@ export async function currentMedicationSchedule(): Promise<MedicationSchedule> {
   }
   const data = (await readJson(response)) as {
     schedule?: MedicationSchedule;
+    interactionWarnings?: ScheduleInteractionWarning[];
   };
   if (!data.schedule || typeof data.schedule !== "object") {
     throw new Error("The medication service returned an invalid schedule.");
   }
-  return data.schedule;
+  return {
+    schedule: data.schedule,
+    interactionWarnings: Array.isArray(data.interactionWarnings)
+      ? data.interactionWarnings
+      : [],
+  };
 }
 
 export async function createScheduleDose(

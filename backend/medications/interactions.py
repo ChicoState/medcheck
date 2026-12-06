@@ -9,6 +9,60 @@ DISCLAIMER = (
 )
 
 
+def schedule_interaction_warnings(schedule, labels_by_name):
+    """Return symmetric, occurrence-level warnings for same-day dose pairs.
+
+    The schedule already contains only the account's saved medications. A
+    24-hour same-day window means every pair in one organizer compartment is
+    screened, while the returned occurrence keys keep the UI warning attached
+    to the correct expanded dose.
+    """
+    warnings = []
+    checked_pairs = {}
+    for day_index, (day_name, doses) in enumerate(schedule.items()):
+        for left_index, left in enumerate(doses):
+            left_label = labels_by_name.get(left["name"].casefold())
+            if left_label is None:
+                continue
+            for right in doses[left_index + 1 :]:
+                right_label = labels_by_name.get(right["name"].casefold())
+                if right_label is None:
+                    continue
+                pair_key = tuple(sorted((left["name"].casefold(), right["name"].casefold())))
+                if pair_key not in checked_pairs:
+                    checked_pairs[pair_key] = check_label_pair(left_label, right_label)
+                result = checked_pairs[pair_key]
+                if not result["findings"]:
+                    continue
+                finding = result["findings"][0]
+                common = {
+                    "day": day_name,
+                    "findings": result["findings"],
+                    "disclaimer": result["disclaimer"],
+                }
+                warnings.extend(
+                    [
+                        {
+                            **common,
+                            "occurrenceKey": f"{left['id']}:{day_index}",
+                            "medicationName": left["name"],
+                            "otherMedicationName": right["name"],
+                            "otherTime": right["time"],
+                            "matchedTerm": finding["matchedTerm"],
+                        },
+                        {
+                            **common,
+                            "occurrenceKey": f"{right['id']}:{day_index}",
+                            "medicationName": right["name"],
+                            "otherMedicationName": left["name"],
+                            "otherTime": left["time"],
+                            "matchedTerm": finding["matchedTerm"],
+                        },
+                    ]
+                )
+    return warnings
+
+
 def _clean_term(value):
     value = re.sub(r"\s+", " ", value.casefold()).strip(" .,;:-")
     value = re.sub(r"\s+(?:usp|hcl|hydrochloride|sodium|calcium)\b.*$", "", value)
