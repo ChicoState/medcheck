@@ -347,7 +347,7 @@ function SavedMedicinesPage({ medicines }: { medicines: SavedMedicine[] }) {
   useEffect(() => {
     let active = true;
     currentMedicationSchedule().then(
-      (nextSchedule) => {
+      ({ schedule: nextSchedule }) => {
         if (active) setSchedule(nextSchedule);
       },
       (error) => {

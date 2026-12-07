@@ -54,15 +54,33 @@ def serialize_schedule(schedule, saved_medication_names):
     for dose in schedule.doses.all():
         if dose.medication_name.casefold() not in saved_names:
             continue
-        schedule_by_day[DAY_NAMES[dose.day_of_week]].append(
-            {
-                "id": dose.pk,
-                "name": dose.medication_name,
-                "time": dose.time.strftime("%I:%M %p").lstrip("0"),
-                "food": "with food" if dose.with_food else "without food",
-            }
-        )
+        serialized = serialize_dose(dose)
+        for day_of_week in range(7):
+            if dose_occurs_on_day(dose, day_of_week):
+                schedule_by_day[DAY_NAMES[day_of_week]].append(serialized)
+    for doses in schedule_by_day.values():
+        doses.sort(key=lambda dose: dose["timeValue"])
     return schedule_by_day
+
+
+def dose_occurs_on_day(dose, day_of_week):
+    if dose.recurrence_unit == MedicationDose.RecurrenceUnit.DAYS:
+        return (day_of_week - dose.day_of_week) % dose.recurrence_interval == 0
+    return day_of_week == dose.day_of_week
+
+
+def serialize_dose(dose):
+    return {
+        "id": dose.pk,
+        "name": dose.medication_name,
+        "time": dose.time.strftime("%I:%M %p").lstrip("0"),
+        "timeValue": dose.time.strftime("%H:%M"),
+        "food": "with food" if dose.with_food else "without food",
+        "icon": dose.icon,
+        "color": dose.color,
+        "recurrenceInterval": dose.recurrence_interval,
+        "recurrenceUnit": dose.recurrence_unit,
+    }
 
 
 def serialize_account_schedule(user):

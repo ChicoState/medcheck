@@ -26,6 +26,18 @@ export const test = playwrightTest.extend({
         },
       }),
     );
+    await page.route("**/api/notifications/settings/", (route) =>
+      route.fulfill({
+        json: {
+          doseReminders: true,
+          vitaminReminders: true,
+          refillReminders: true,
+        },
+      }),
+    );
+    await page.route("**/api/notifications/refills/", (route) =>
+      route.fulfill({ json: { data: [] } }),
+    );
     await use(page);
   },
 });

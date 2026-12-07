@@ -135,6 +135,200 @@ test("search, inspect, sign in, save, review, and remove a label", async ({
   ).toBeVisible();
 });
 
+test("dragging a saved medication opens the schedule editor and supports dose actions", async ({
+  page,
+}) => {
+  const savedMedicine = {
+    ...medicine,
+    savedId: 1,
+    savedAt: "2026-10-19T00:00:00Z",
+    labelEffectiveDate: null,
+    isStale: false,
+  };
+  const user = { id: 1, email: "member@example.com" };
+  let doseId = 42;
+  let removed = false;
+  const dayNames = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ];
+  let mockedSchedule = Object.fromEntries(dayNames.map((day) => [day, []]));
+
+  function setMockedSchedule(values: Record<string, unknown>, time: string) {
+    const dayOfWeek = values.dayOfWeek as number;
+    const interval = values.recurrenceInterval as number;
+    const unit = values.recurrenceUnit as string;
+    const dose = {
+      id: doseId,
+      name: values.name as string,
+      time,
+      timeValue: values.time as string,
+      food: "without food",
+      icon: values.icon,
+      color: values.color,
+      recurrenceInterval: interval,
+      recurrenceUnit: unit,
+    };
+    mockedSchedule = Object.fromEntries(
+      dayNames.map((day, index) => [
+        day,
+        unit === "days" && (index - dayOfWeek) % interval === 0
+          ? [dose]
+          : index === dayOfWeek
+            ? [dose]
+            : [],
+      ]),
+    );
+  }
+
+  await page.route("**/api/auth/**", (route) =>
+    route.fulfill({
+      json: route.request().url().includes("/csrf/")
+        ? { csrfToken: "token" }
+        : { user },
+    }),
+  );
+  await page.route("**/api/saved-medications/**", (route) =>
+    route.fulfill({
+      json: { data: removed ? [] : [savedMedicine], pagination },
+    }),
+  );
+  await page.route("**/api/medications/schedule/", (route) =>
+    route.fulfill({ json: { schedule: mockedSchedule } }),
+  );
+  await page.route("**/api/medications/schedule/doses/", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    const values = route.request().postDataJSON();
+    setMockedSchedule(values, "9:30 AM");
+    return route.fulfill({
+      status: 201,
+      json: {
+        dose: {
+          id: doseId,
+          name: values.name,
+          time: "9:30 AM",
+          timeValue: values.time,
+          food: "without food",
+          icon: values.icon,
+          color: values.color,
+          recurrenceInterval: values.recurrenceInterval,
+          recurrenceUnit: values.recurrenceUnit,
+        },
+      },
+    });
+  });
+  await page.route("**/api/medications/schedule/doses/*/", async (route) => {
+    if (route.request().method() === "DELETE") {
+      removed = true;
+      return route.fulfill({ status: 204 });
+    }
+    const values = route.request().postDataJSON();
+    setMockedSchedule(values, "10:00 AM");
+    return route.fulfill({
+      json: {
+        dose: {
+          id: doseId,
+          name: medicine.displayName,
+          time: "10:00 AM",
+          timeValue: values.time,
+          food: "without food",
+          icon: values.icon,
+          color: values.color,
+          recurrenceInterval: values.recurrenceInterval,
+          recurrenceUnit: values.recurrenceUnit,
+        },
+      },
+    });
+  });
+
+  await page.goto("/my-medication");
+  const savedRow = page.locator(".saved-medicine-item");
+  await expect(savedRow).toBeVisible();
+  await page.evaluate(() => {
+    const source = document.querySelector<HTMLAnchorElement>(
+      ".saved-medicine-item a",
+    );
+    const target = document.querySelector<HTMLButtonElement>(".organizer-day");
+    if (!source || !target) throw new Error("Drag source or target not found");
+    const dataTransfer = new DataTransfer();
+    source.dispatchEvent(
+      new DragEvent("dragstart", { bubbles: true, dataTransfer }),
+    );
+    target.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, dataTransfer }),
+    );
+    target.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, dataTransfer }),
+    );
+    source.dispatchEvent(
+      new DragEvent("dragend", { bubbles: true, dataTransfer }),
+    );
+  });
+  await expect(
+    page.getByRole("heading", { name: "Schedule Ibuprofen Dye Free" }),
+  ).toBeVisible();
+  await page.getByLabel("Time to take").fill("09:30");
+  await page.locator('input[name="schedule-icon"][value="liquid"]').check();
+  await expect(
+    page.locator('input[name="schedule-color"][value="pink"]'),
+  ).toHaveCount(1);
+  await expect(
+    page.locator('input[name="schedule-color"][value="rainbow"]'),
+  ).toHaveCount(1);
+  await page.locator('input[name="schedule-color"][value="rainbow"]').check();
+  await page.getByLabel("Recurrence number").fill("2");
+  await page.getByLabel("Recurrence unit").selectOption("days");
+  await page.getByRole("button", { name: "Add to organizer" }).click();
+  await expect(page.getByText("Every 2 days")).toBeVisible();
+  await page.getByRole("button", { name: /Wednesday/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Ibuprofen Dye Free 9:30 AM/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Monday/ }).click();
+
+  await page.locator(".dose-main").click();
+  await expect(
+    page.getByRole("heading", { name: "Edit scheduled medication" }),
+  ).toBeVisible();
+  await page.getByLabel("Time to take").fill("10:00");
+  await page.getByLabel("Recurrence number").fill("1");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("10:00 AM")).toBeVisible();
+  await page.getByRole("button", { name: /Tuesday/ }).click();
+  await expect(
+    page.getByRole("button", { name: /Ibuprofen Dye Free 10:00 AM/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Monday/ }).click();
+
+  const takenButton = page.getByRole("button", {
+    name: "Mark Ibuprofen Dye Free as taken",
+  });
+  await takenButton.click();
+  await expect(
+    page.getByRole("button", {
+      name: "Mark Ibuprofen Dye Free as not taken",
+    }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("button", { name: "Remove Ibuprofen Dye Free from schedule" })
+    .click();
+  const removeDialog = page.getByRole("dialog", {
+    name: "Remove scheduled medication",
+  });
+  await expect(removeDialog).toBeVisible();
+  await removeDialog
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(
+    page.getByText("No medicines scheduled for this day."),
+  ).toBeVisible();
+});
+
 test("shows provider errors without losing the search form", async ({
   page,
 }) => {
@@ -247,7 +441,11 @@ test("automatically checks the full library, keeps partial results, and rechecks
     page.getByText("Screening finished. 2 of 3 pairs checked successfully."),
   ).toBeVisible();
   expect(pairs).toHaveLength(3);
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("region", { name: "Interaction screening" })
+      .getByRole("checkbox"),
+  ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Check labels" })).toHaveCount(
     0,
   );
@@ -277,6 +475,117 @@ test("automatically checks the full library, keeps partial results, and rechecks
     page.getByText("Consult a pharmacist about aspirin."),
   ).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("shows an accessible warning on both scheduled interaction occurrences", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/me/", (route) =>
+    route.fulfill({
+      json: { user: { id: 1, email: "member@example.com" } },
+    }),
+  );
+  await page.route("**/api/saved-medications/**", (route) =>
+    route.fulfill({
+      json: {
+        data: [
+          {
+            ...medicine,
+            savedId: 1,
+            savedAt: "2026-10-19",
+            labelEffectiveDate: null,
+            isStale: false,
+          },
+          {
+            ...medicine,
+            externalId: "second-label",
+            displayName: "Aspirin",
+            savedId: 2,
+            savedAt: "2026-10-19",
+            labelEffectiveDate: null,
+            isStale: false,
+          },
+        ],
+        pagination,
+      },
+    }),
+  );
+  await page.route("**/api/medications/interactions/check/", (route) =>
+    route.fulfill({
+      json: {
+        status: "no_label_match",
+        medications: [],
+        findings: [],
+        disclaimer: "No match does not prove safety.",
+      },
+    }),
+  );
+  await page.route("**/api/medications/schedule/", (route) =>
+    route.fulfill({
+      json: {
+        schedule: {
+          Monday: [
+            {
+              id: 11,
+              name: "Ibuprofen Dye Free",
+              time: "8:00 AM",
+              food: "with food",
+            },
+            { id: 12, name: "Aspirin", time: "9:00 AM", food: "without food" },
+          ],
+          Tuesday: [],
+          Wednesday: [],
+          Thursday: [],
+          Friday: [],
+          Saturday: [],
+          Sunday: [],
+        },
+        interactionWarnings: [
+          {
+            occurrenceKey: "11:0",
+            day: "Monday",
+            medicationName: "Ibuprofen Dye Free",
+            otherMedicationName: "Aspirin",
+            otherTime: "9:00 AM",
+            matchedTerm: "aspirin",
+            findings: [
+              {
+                sourceMedication: "Ibuprofen Dye Free",
+                targetMedication: "Aspirin",
+                matchedTerm: "aspirin",
+                text: "Review these medicines with a pharmacist.",
+                sourceUrl: "https://api.fda.gov/drug/label.json",
+                labelEffectiveDate: null,
+                datasetUpdatedAt: null,
+              },
+            ],
+            disclaimer: "No match does not prove safety.",
+          },
+          {
+            occurrenceKey: "12:0",
+            day: "Monday",
+            medicationName: "Aspirin",
+            otherMedicationName: "Ibuprofen Dye Free",
+            otherTime: "8:00 AM",
+            matchedTerm: "aspirin",
+            findings: [],
+            disclaimer: "No match does not prove safety.",
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto("/my-medication");
+  await page.getByRole("button", { name: /Monday/ }).click();
+  const warnings = page.getByRole("button", {
+    name: /Potential interaction between/,
+  });
+  await expect(warnings).toHaveCount(2);
+  await warnings.first().click();
+  await expect(
+    page.getByText(/Review these medicines with a pharmacist/),
+  ).toBeVisible();
 });
 
 test("typing in search and account inputs keeps the page rendered", async ({

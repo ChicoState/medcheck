@@ -161,10 +161,53 @@ export type ScheduledMedicine = {
   id: number;
   name: string;
   time: string;
+  timeValue: string;
   food: "with food" | "without food";
+  icon: "pill" | "injection" | "liquid";
+  color:
+    | "red"
+    | "orange"
+    | "yellow"
+    | "green"
+    | "blue"
+    | "indigo"
+    | "violet"
+    | "black"
+    | "silver"
+    | "gold"
+    | "pink"
+    | "rainbow";
+  recurrenceInterval: number;
+  recurrenceUnit: "days" | "weeks";
 };
 
 export type MedicationSchedule = Record<string, ScheduledMedicine[]>;
+
+export type ScheduleDoseInput = {
+  name: string;
+  dayOfWeek: number;
+  time: string;
+  icon: ScheduledMedicine["icon"];
+  color: ScheduledMedicine["color"];
+  recurrenceInterval: number;
+  recurrenceUnit: ScheduledMedicine["recurrenceUnit"];
+};
+
+export type ScheduleInteractionWarning = {
+  occurrenceKey: string;
+  day: string;
+  medicationName: string;
+  otherMedicationName: string;
+  otherTime: string;
+  matchedTerm: string;
+  findings: InteractionFinding[];
+  disclaimer: string;
+};
+
+export type MedicationScheduleResponse = {
+  schedule: MedicationSchedule;
+  interactionWarnings: ScheduleInteractionWarning[];
+};
 
 async function readJson(response: Response): Promise<unknown> {
   try {
@@ -174,7 +217,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-export async function currentMedicationSchedule(): Promise<MedicationSchedule> {
+export async function currentMedicationSchedule(): Promise<MedicationScheduleResponse> {
   let response: Response;
   try {
     response = await fetch("/api/medications/schedule/", {
@@ -194,11 +237,56 @@ export async function currentMedicationSchedule(): Promise<MedicationSchedule> {
   }
   const data = (await readJson(response)) as {
     schedule?: MedicationSchedule;
+    interactionWarnings?: ScheduleInteractionWarning[];
   };
   if (!data.schedule || typeof data.schedule !== "object") {
     throw new Error("The medication service returned an invalid schedule.");
   }
-  return data.schedule;
+  return {
+    schedule: data.schedule,
+    interactionWarnings: Array.isArray(data.interactionWarnings)
+      ? data.interactionWarnings
+      : [],
+  };
+}
+
+export async function createScheduleDose(
+  values: ScheduleDoseInput,
+): Promise<ScheduledMedicine> {
+  const token = await csrfToken();
+  const data = await request<{ dose: ScheduledMedicine }>(
+    "/api/medications/schedule/doses/",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+      body: JSON.stringify(values),
+    },
+  );
+  return data.dose;
+}
+
+export async function updateScheduleDose(
+  id: number,
+  values: Partial<ScheduleDoseInput>,
+): Promise<ScheduledMedicine> {
+  const token = await csrfToken();
+  const data = await request<{ dose: ScheduledMedicine }>(
+    `/api/medications/schedule/doses/${id}/`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": token },
+      body: JSON.stringify(values),
+    },
+  );
+  return data.dose;
+}
+
+export async function removeScheduleDose(id: number): Promise<void> {
+  const token = await csrfToken();
+  await request(`/api/medications/schedule/doses/${id}/`, {
+    method: "DELETE",
+    headers: { "X-CSRFToken": token },
+  });
 }
 
 export type NotificationSettings = {

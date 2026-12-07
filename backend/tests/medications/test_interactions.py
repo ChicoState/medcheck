@@ -1,4 +1,8 @@
-from medications.interactions import check_label_pair, interaction_terms
+from medications.interactions import (
+    check_label_pair,
+    interaction_terms,
+    schedule_interaction_warnings,
+)
 
 
 def label(name, generic, brands, ingredients, text):
@@ -62,3 +66,36 @@ def test_check_label_pair_does_not_claim_safety_when_no_match_exists():
 
     assert result["status"] == "no_label_match"
     assert result["findings"] == []
+
+
+def test_schedule_interaction_warnings_are_symmetric_and_occurrence_specific():
+    first = label(
+        "Alprazolam",
+        "ALPRAZOLAM",
+        ["XANAX"],
+        ["alprazolam"],
+        "Use with XANAX and opioids may cause additive CNS depression.",
+    )
+    second = label(
+        "Xanax",
+        "ALPRAZOLAM",
+        ["XANAX"],
+        ["alprazolam"],
+        "Avoid use with opioids.",
+    )
+    schedule = {
+        "Monday": [
+            {"id": 11, "name": "Alprazolam", "time": "8:00 AM"},
+            {"id": 12, "name": "Xanax", "time": "9:00 AM"},
+        ],
+        "Tuesday": [],
+    }
+
+    warnings = schedule_interaction_warnings(
+        schedule,
+        {"alprazolam": first, "xanax": second},
+    )
+
+    assert [warning["occurrenceKey"] for warning in warnings] == ["11:0", "12:0"]
+    assert warnings[0]["otherMedicationName"] == "Xanax"
+    assert warnings[1]["otherMedicationName"] == "Alprazolam"
